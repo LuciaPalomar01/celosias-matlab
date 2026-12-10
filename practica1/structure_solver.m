@@ -23,7 +23,7 @@ function [P,D,tensiones] = structure_solver(nodos,soportes, materiales, areas, e
         L = sqrt(((xj-xi)^2)+((yj-yi)^2));
         
         % Saco el ángulo 
-        th = acosd((xj-xi)/L);
+        th = atan2d(yj-yi, xj-xi); % atan2d conserva el signo del ángulo (acosd solo da 0-180º)
         
         % Matriz de rigidez local
         material = elementos(i,3);
@@ -75,7 +75,7 @@ function [P,D,tensiones] = structure_solver(nodos,soportes, materiales, areas, e
                     gdl_d(d) = i*2;
                     d=d+1;
     
-                elseif(soportes(j,2)==0)
+                elseif(soportes(j,3)==0)
                     gdl_p(p) = i*2;
                     p=p+1;
                     
@@ -161,10 +161,14 @@ function [P,D,tensiones] = structure_solver(nodos,soportes, materiales, areas, e
     
         nodo_i = elementos(i,1);
         nodo_j = elementos(i,2);
+        xi = nodos(nodo_i,1);
+        yi = nodos(nodo_i,2);
+        xj = nodos(nodo_j,1);
+        yj = nodos(nodo_j,2);
         % Saco la longitud del elemento
         L = sqrt(((xj-xi)^2)+((yj-yi)^2));
         % Saco el ángulo 
-        th = acosd((xj-xi)/L);
+        th = atan2d(yj-yi, xj-xi);
         % Matriz de giro
         T0 =  [ cosd(th) sind(th); 
            -sind(th) cosd(th) ];
@@ -180,10 +184,10 @@ function [P,D,tensiones] = structure_solver(nodos,soportes, materiales, areas, e
             v3 = D(pos4);
             v4 = D(pos3);
 
-        V = [v2,v1,v4,v3]';
+        V = [v2,v1,v3,v4]'; % [ux_i uy_i ux_j uy_j]
         u = T * V;
         Q = k(:,:,i)*u;
-        tension = Q(3)/area;
+        tension = Q(3)/areas(elementos(i,4));
 
         tensiones(i) = tension;    
     

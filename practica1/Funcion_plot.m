@@ -27,7 +27,10 @@ end
 
 figure(1),clf
 hold all
-d_mod = D * 0.9e-6;
+% Escala automática: la deformada más grande se dibuja con un 10 % del tamaño de la estructura
+escala = 0.1 * max(max(nodos) - min(nodos)) / max(abs(D));
+d_mod = D * escala;
+title(sprintf('Deformada (x%.0f) coloreada por tensión', escala))
 
 for e = 1: size(elementos,1)
 

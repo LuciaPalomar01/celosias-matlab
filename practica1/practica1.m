@@ -6,7 +6,7 @@ clear all
 betha = 30;
 soportes = [1 1 1; 9 1 1]; % 1 1 porque ambos son fijos en los dos ejes
 
-materiales = [2,1e11];
+materiales = [2.1e11]; % acero, E = 210 GPa (antes ponía [2,1e11] y las barras usaban E = 2 Pa)
 
 areas = [5.5e-3, 6e-3];
 
