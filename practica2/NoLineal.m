@@ -1,56 +1,81 @@
-function [DNL] = NoLineal(nodos, soportes, materiales, areas, elementos, cargas, D, P, tolerancia)
+function [DNL, tensionesNL, iter] = NoLineal(nodos, soportes, materiales, areas, elementos, cargas, D, P, tolerancia)
+% Análisis no lineal geométrico de la celosía por Newton-Raphson.
+% Parte de la solución lineal D y en cada iteración:
+%   1) calcula, con la geometría deformada, el axil Q de cada barra y el
+%      vector de fuerzas internas f(d),
+%   2) ensambla la matriz de rigidez tangente estructural St con Kt,
+%   3) resuelve St * Ad = P - f(d) en los grados de libertad libres,
+% hasta que el incremento relativo de desplazamientos es menor que la tolerancia.
 
-        s1=size(nodos,1)*2;
-        SNL = zeros(s1);
-        DNL = zeros(s1,1);
-        %DN = zeros(s1,1);
+    Ngdl = size(nodos,1)*2;
 
-  while tolerancia > DNL
-     for i=1 : length(elementos)
+    % Grados de libertad restringidos por los apoyos (columna 2: x, columna 3: y)
+    gdl_d = [];
+    for j = 1:size(soportes,1)
+        n = soportes(j,1);
+        if soportes(j,2) == 1, gdl_d(end+1) = 2*n-1; end
+        if soportes(j,3) == 1, gdl_d(end+1) = 2*n;   end
+    end
+    gdl_p = setdiff(1:Ngdl, gdl_d);
 
-        nodo_i = elementos(i,1);
-        nodo_j = elementos(i,2);
-    
-        xiNL = nodos(nodo_i,1);
-        xjNL = nodos(nodo_i,2);
-        yiNL = nodos(nodo_j,1);
-        yjNL = nodos(nodo_j,2);
+    DNL = D;            % punto de partida: solución lineal
+    maxIter = 50;
 
-        % Saco la longitud del elemento
-        L_i=sqrt((yiNL-xiNL)^2+(yjNL-xjNL)^2);
-        L_f=sqrt((yiNL-xiNL)^2+(yjNL-xjNL)^2);
+    for iter = 1:maxIter
 
-        % Saco el ángulo 
-        theta2_c=acosd((yiNL-xiNL)/L_f);
-        cX=cosd(theta2_c);
-        theta2_s=asind((yjNL-xjNL)/L_f);
-        cY=sind(theta2_s);
+        SNL = zeros(Ngdl);
+        f   = zeros(Ngdl,1);
+        tensionesNL = zeros(1,size(elementos,1));
 
-        E = elementos(i,3);
-        A = elementos(i,4);
+        for i = 1:size(elementos,1)
 
-        u = L_f-L_i;
-        Q = (E*A/L_f) * u;
+            nodo_i = elementos(i,1);
+            nodo_j = elementos(i,2);
+            gdl = [nodo_i*2-1, nodo_i*2, nodo_j*2-1, nodo_j*2];
 
-        %Cargas globales
-        F = [-cX -cY cX cY]*Q;
+            % Geometría inicial
+            xi = nodos(nodo_i,1);  yi = nodos(nodo_i,2);
+            xj = nodos(nodo_j,1);  yj = nodos(nodo_j,2);
+            L_i = sqrt((xj-xi)^2 + (yj-yi)^2);
 
-        % Matriz de rigidez local
-        KTangen (:,:,i) = Kt(E, A, L_f, Q, cX, cY);
+            % Geometría deformada
+            xiNL = xi + DNL(gdl(1));  yiNL = yi + DNL(gdl(2));
+            xjNL = xj + DNL(gdl(3));  yjNL = yj + DNL(gdl(4));
+            L_f = sqrt((xjNL-xiNL)^2 + (yjNL-yiNL)^2);
 
-        SNL([elementos(i,1)*2-1, elementos(i,1)*2, elementos(i,2)*2-1, elementos(i,2)*2], [elementos(i,1)*2-1, elementos(i,1)*2, elementos(i,2)*2-1, elementos(i,2)*2]) = SNL([elementos(i,1)*2-1, elementos(i,1)*2, elementos(i,2)*2-1, elementos(i,2)*2], [elementos(i,1)*2-1, elementos(i,1)*2, elementos(i,2)*2-1, elementos(i,2)*2]) + KTangen(:,:,i);
+            % Cosenos directores en la posición deformada
+            cX = (xjNL-xiNL)/L_f;
+            cY = (yjNL-yiNL)/L_f;
 
-        %disp(SNL); % matriz
-        AU = P - F;
-        % disp(AU); % matriz
-        Ad = SNL\AU;
-        %disp(Ad); % matriz
+            E = materiales(elementos(i,3));
+            A = areas(elementos(i,4));
 
-        tol_result = sqrt()
-     end %FOR
-     DN = DN + Ad;
-  end %WHILE
-  DNL = DN;
+            % Acortamiento y axil (positivo a compresión, como en el capítulo 6)
+            u = L_i - L_f;
+            Q = (E*A/L_i) * u;
+            tensionesNL(i) = -Q/A;   % tensión con el mismo criterio que el lineal (+ tracción)
+
+            % Fuerzas internas en coordenadas globales: F = T' * Q
+            f(gdl) = f(gdl) + [cX; cY; -cX; -cY] * Q;
+
+            % Matriz de rigidez tangente de la barra y ensamblaje
+            SNL(gdl,gdl) = SNL(gdl,gdl) + Kt(E, A, L_i, Q, cX, cY, L_f);
+        end
+
+        % Desequilibrio y corrección en los grados de libertad libres
+        AU = P - f;
+        Ad = SNL(gdl_p,gdl_p) \ AU(gdl_p);
+        DNL(gdl_p) = DNL(gdl_p) + Ad;
+
+        tol_result = norm(Ad) / norm(DNL(gdl_p));
+        if tol_result < tolerancia
+            break
+        end
+    end
+
+    if tol_result >= tolerancia
+        warning('NoLineal: no ha convergido en %d iteraciones (error %.2e)', maxIter, tol_result);
+    end
 end %FUNCION
 
 
@@ -60,9 +85,10 @@ end %FUNCION
 
 % Matriz de rigidez tangencial
 
-function Ktangente = Kt (E, A, L_f, Q, cX, cY)
+function Ktangente = Kt (E, A, L, Q, cX, cY, L_f)
+    % Kt = (EA/L) T'T + Q g,  con g dividido entre la longitud deformada L_f
     
-    Ktangente=E*A/L_f*[cX^2 cX*cY -cX^2 -cX*cY;
+    Ktangente=E*A/L*[cX^2 cX*cY -cX^2 -cX*cY;
                     cX*cY cY^2 -cX*cY -cY^2;
                     -cX^2 -cX*cY cX^2 cX*cY;
                     -cX*cY -cY^2 cX*cY cY^2]+ ...

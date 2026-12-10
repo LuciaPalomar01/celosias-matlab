@@ -23,7 +23,7 @@ cargas = [6 0 -Fuerza; 2 Fuerza*-sind(betha) Fuerza*cosd(betha)]; % Nodo fuerza 
 radio = 8;
 altura = 4.5;
 diametro = 16;
-tolerancia = 0.13;
+tolerancia = 1e-10; % error relativo del incremento de desplazamientos en Newton-Raphson
 
 %%%%%%%%% Llamada a las funciones
 
@@ -34,7 +34,7 @@ tolerancia = 0.13;
     [P, D,tensiones] = structure_solver(nodos, soportes, materiales,areas, elementos, cargas);
 
 % Llamo funcion no lineal.
-    [DNL] = NoLineal(nodos, soportes, materiales, areas, elementos, cargas, D, P, tolerancia);
+    [DNL, tensionesNL, iter] = NoLineal(nodos, soportes, materiales, areas, elementos, cargas, D, P, tolerancia);
 
 % Nodo con mayor desplazamiento
     a1 = 1:2:size(D,1);
@@ -49,5 +49,12 @@ tolerancia = 0.13;
     fprintf('El elemento con mayor tensión es el %d, con una tensión de %d \n', ElemMaxTension, maxTension);
     fprintf('\n');
 
-% Llamo a la funcion de plot
-    Funcion_plot(nodos, elementos, D, tensiones);
+% Comparación lineal / no lineal
+    [maxDespNL, nodoNL] = max(sqrt(DNL(a1).^2+DNL(a2).^2));
+    fprintf('Análisis no lineal: converge en %d iteraciones\n', iter);
+    fprintf('El nodo con mayor desplazamiento es el %d, con un desplazamiento de %d \n', nodoNL, maxDespNL);
+    fprintf('Diferencia relativa entre desplazamientos lineales y no lineales: %.2e\n', norm(DNL-D)/norm(D));
+    fprintf('\n');
+
+% Llamo a la funcion de plot (deformada no lineal)
+    Funcion_plot(nodos, elementos, DNL, tensionesNL);
